@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Zapeia TV</title>
+<meta name="description" content="Canais de TV públicos do mundo todo, da lista iptv-org.">
+<meta name="theme-color" content="#1d1219">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:dark;--bg:#1d1219;--up:#2b1c26;--line:#47323f;--ink:#fbeee6;--dim:#c9aeb9;--hot:#ff6242}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Avenir Next","Segoe UI",Roboto,system-ui,sans-serif;
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,400px);padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+button,input,select{font:inherit;color:inherit;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--up);padding:0 14px}
+button{cursor:pointer}button:hover{border-color:var(--dim)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+[hidden]{display:none!important}
+#tv{padding:24px;overflow:auto}
+#screen{position:relative;aspect-ratio:16/9;max-height:calc(100dvh - 190px);width:100%;background:#000;border-radius:14px;overflow:hidden}
+video{width:100%;height:100%;display:block;object-fit:contain}
+#idle{position:absolute;inset:0;background:linear-gradient(90deg,#efe3dc 0 14.3%,#e9c43c 0 28.6%,#43b8b3 0 42.9%,#58a85a 0 57.2%,#c04f9a 0 71.5%,#e04a35 0 85.8%,#3c4fb0 0);display:grid;place-items:end start}
+#idle p{margin:0;padding:14px 20px;background:var(--bg);font-size:clamp(18px,2.6vw,30px);font-weight:600;border-top-right-radius:14px}
+#msg{position:absolute;inset:auto 0 0 0;margin:0;padding:12px 16px;background:#000c}
+#now{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:16px}
+#now h1{flex:1 1 220px;margin:0;font-size:clamp(20px,2.4vw,32px);line-height:1.1;overflow-wrap:anywhere}
+#now small{display:block;font-size:14px;font-weight:400;color:var(--dim);line-height:1.5}
+#now button[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#1d1219}
+#side{display:flex;flex-direction:column;height:100dvh;border-left:1px solid var(--line)}
+#ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:24px 16px 12px}
+#ctl input{grid-column:1/-1;width:100%}#ctl select{width:100%}
+#tabs{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#tabs button{padding:0 6px}#tabs [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#info{margin:0;padding:0 16px 8px;color:var(--dim);font-size:14px}
+#list{list-style:none;margin:0;padding:0 8px calc(16px + env(safe-area-inset-bottom));overflow-y:auto;flex:1}
+#list button{display:grid;grid-template-columns:56px 1fr;gap:12px;align-items:center;width:100%;min-height:60px;text-align:left;border-color:transparent;background:none;padding:6px 8px}
+#list button:hover{background:var(--up)}#list [aria-current=true]{background:var(--hot);color:#1d1219}
+#list [aria-current=true] small{color:inherit}
+#list small{display:block;color:var(--dim);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#list i{width:56px;height:40px;border-radius:6px;background:var(--line);display:grid;place-items:center;font-style:normal;font-weight:700;overflow:hidden;color:var(--ink)}
+#list img{width:100%;height:100%;object-fit:contain;padding:3px}
+#list .more{display:block;text-align:center;border-color:var(--line);margin-top:8px}
+@media(max-width:820px){
+ body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+ #tv{padding:0;flex:none;overflow:visible}#screen{border-radius:0;max-height:45dvh}
+ #now{padding:10px 16px;gap:8px}#now h1{flex-basis:100%;font-size:19px}#now button{flex:1 1 auto;padding:0 8px;font-size:15px}#vlc span{display:none}
+ #side{flex:1;min-height:0;height:auto;border:0;border-top:1px solid var(--line)}#ctl{padding:10px 16px 8px}
+}
+@media(max-width:820px) and (max-height:700px){#screen{max-height:32dvh}}
+</style>
+</head>
+<body>
+<main id="tv">
+ <div id="screen">
+  <video id="v" controls playsinline autoplay></video>
+  <div id="idle"><p>Escolha um canal</p></div>
+  <p id="msg" role="status" hidden></p>
+ </div>
+ <div id="now">
+  <h1><span id="title">Zapeia TV</span><small id="sub">Canais públicos da lista iptv-org</small></h1>
+  <button id="prev" aria-label="Canal anterior">Anterior</button>
+  <button id="next" aria-label="Próximo canal">Próximo</button>
+  <button id="fav" aria-pressed="false" disabled>Favoritar</button>
+  <button id="vlc" aria-label="Abrir no VLC" disabled><span>Abrir no </span>VLC</button>
+ </div>
+</main>
+<section id="side" aria-label="Canais">
+ <div id="ctl">
+  <div id="tabs">
+   <button data-t="all" aria-pressed="true">Canais</button><button data-t="fav" aria-pressed="false">Favoritos</button><button data-t="rec" aria-pressed="false">Recentes</button>
+  </div>
+  <input id="q" type="search" placeholder="Buscar canal" aria-label="Buscar canal">
+  <select id="country" aria-label="País"></select>
+  <select id="cat" aria-label="Categoria"></select>
+ </div>
+ <p id="info" role="status">Carregando canais</p>
+ <ul id="list"></ul>
+</section>
+<script src="hls.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i), BASE='https://iptv-org.github.io/iptv/', PAGE=120;
+// Canais por assinatura que aparecem na lista pública: ficam de fora. Edite aqui se precisar.
+const PAGOS=/\b(telecine|sportv|espn|combate|premiere|globonews|globoplay|gnt|multishow|canal viva|gloob|bis|axn|sony|history|h2|hbo|cinemax|max prime|nickelodeon|nick jr|nick|mtv|comedy central|band ?sports|tcm|tnt|warner|cartoon network|tooncast|cartoonito|boomerang|disney|star channel|fx|fox sports|national geographic|nat geo|discovery|animal planet|tlc|a&e|amc|lifetime|studio universal|universal tv latin|universal channel|syfy|paramount|megapix|canal brasil|arte 1|tigo sports|dazn|tyc sports|win sports|golf channel|bein|sky sports|dsports|directv|eurosport|sport tv|sic mulher|cinecanal|golden|hgtv|food network|dreamworks|usa network|latin america)\b|^(viva|space|e!)(?= |$)/i;
+// O Pluto TV é gratuito e oficial, mesmo com marcas como MTV e Nickelodeon.
+const LIVRE=/^https?:\/\/([\w-]+\.)*pluto\.tv\/|^https:\/\/jmp2\.uk\/plu-/i;
+const CATS={Animation:'Animação',Auto:'Automóveis',Business:'Negócios',Classic:'Clássicos',Comedy:'Comédia',Cooking:'Culinária',Culture:'Cultura',Documentary:'Documentários',Education:'Educação',Entertainment:'Entretenimento',Family:'Família',General:'Geral',Interactive:'Interativo',Kids:'Infantil',Legislative:'Legislativo',Lifestyle:'Estilo de vida',Movies:'Filmes',Music:'Música',News:'Notícias',Outdoor:'Ar livre',Public:'Públicos',Relax:'Relaxar',Religious:'Religioso',Science:'Ciência',Series:'Séries',Shop:'Compras',Sports:'Esportes',Travel:'Viagem',Weather:'Clima',Undefined:'Sem categoria'};
+const CODES='AF AL DZ AD AO AR AM AW AU AT AZ BS BH BD BB BY BE BZ BJ BO BA BR BN BG BF KH CM CA CV TD CL CN CO CR HR CU CW CY CZ CD DK DJ DO EC EG SV GQ ER EE ET FO FI FR GF GA GM GE DE GH GR GP GT GN GY HT HN HK HU IS IN ID IR IQ IE IL IT CI JM JP JO KZ KE XK KW KG LA LV LB LY LI LT LU MO MY MV ML MT MQ MR MU MX MD MC MN ME MA MZ MM NA NP NL NZ NI NE NG KP MK NO OM PK PS PA PY PE PH PL PT PR QA CG RO RU RW SM SA SN RS SG SX SK SI SO ZA KR ES LK SD SR SE CH SY TW TJ TZ TH TG TT TN TR TM UG UA AE UK US UY UZ VE VN YE ZW'.split(' ');
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem('zapeia.'+k))??d}catch{return d}};
+const set=(k,x)=>{try{localStorage.setItem('zapeia.'+k,JSON.stringify(x))}catch{}};
+const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+let chans=[],shown=[],cur=null,tab='all',limit=PAGE,fav=get('fav',[]),rec=get('rec',[]),loadId=0,playId=0,hls=null,timer=0,hidden=0;
+
+function parse(txt){
+  const map=new Map(); let m=null,ext=false; hidden=0;
+  for(const raw of txt.split(/\r?\n/)){
+    const l=raw.trim(); if(!l)continue;
+    if(l.startsWith('#EXTINF')){
+      const a=k=>(l.match(new RegExp(k+'="([^"]*)"'))||[])[1]||'';
+      const full=l.replace(/"[^"]*"/g,'').replace(/^[^,]*,/,'');
+      const name=full.replace(/\s*\[[^\]]*\]/g,'').replace(/\s*\(\d+[pi]\)/g,'').trim();
+      m={id:a('tvg-id').split('@')[0]||'n:'+norm(name),name,logo:a('tvg-logo'),cats:(a('group-title')||'Undefined').split(';'),
+         q:(full.match(/\((\d+)[pi]\)/)||[])[1]||0};
+      ext=/http-(referrer|user-agent)=/i.test(l);
+    }else if(l.startsWith('#EXTVLCOPT'))ext=true;
+    else if(l[0]!=='#'&&m){
+      if(PAGOS.test(m.name)&&!LIVRE.test(l))hidden++;
+      else{
+        const c=map.get(m.id)||{id:m.id,name:m.name,logo:m.logo,cats:m.cats,src:[]};
+        c.src.push({u:l,q:+m.q,ext}); map.set(m.id,c);
+      }
+      m=null;ext=false;
+    }
+  }
+  // Fontes que o navegador consegue abrir primeiro; depois, maior qualidade.
+  for(const c of map.values())c.src.sort((a,b)=>web(b)-web(a)||b.q-a.q);
+  return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt'));
+}
+const web=s=>/^https?:/i.test(s.u)&&!s.ext&&!/\.mpd(\?|$)/i.test(s.u)&&!(location.protocol==='https:'&&/^http:/i.test(s.u));
+
+async function load(){
+  const id=++loadId,c=$('country').value; set('country',c); chans=[]; $('list').replaceChildren(); $('info').textContent='Carregando canais';
+  try{
+    const r=await fetch(BASE+(c==='all'?'index.m3u':'countries/'+c+'.m3u'));
+    if(!r.ok)throw Error(r.status);
+    const t=await r.text(); if(id!==loadId)return;
+    chans=parse(t);
+    const cs=[...new Set(chans.flatMap(x=>x.cats))].map(k=>[k,CATS[k]||k]).sort((a,b)=>a[1].localeCompare(b[1],'pt'));
+    $('cat').replaceChildren(new Option('Categorias',''),...cs.map(([k,n])=>new Option(n,k)));
+    limit=PAGE; draw();
+  }catch(e){ if(id===loadId)$('info').textContent='Não consegui carregar os canais deste país. Confira a internet ou escolha outro.' }
+}
+function draw(){
+  const q=norm($('q').value.trim()),k=$('cat').value;
+  const base=tab==='all'?chans:tab==='fav'?fav:rec;
+  shown=base.filter(c=>(!q||norm(c.name).includes(q))&&(tab!=='all'||!k||c.cats.includes(k)));
+  $('country').hidden=$('cat').hidden=tab!=='all';
+  $('info').textContent=shown.length?`${shown.length} ${shown.length===1?'canal':'canais'}`+(tab==='all'&&hidden?`, ${hidden} links de canais pagos ocultos`:'')
+    :q?'Nenhum canal com esse nome.':tab==='fav'?'Toque em Favoritar para guardar um canal aqui.':tab==='rec'?'Os canais que você assistir aparecem aqui.':'Nenhum canal aqui.';
+  const li=shown.slice(0,limit).map(c=>{
+    const l=document.createElement('li'),b=document.createElement('button'),i=document.createElement('i'),d=document.createElement('div'),s=document.createElement('small');
+    i.textContent=c.name[0]||'?';
+    if(/^https:/.test(c.logo)){const g=new Image();g.loading='lazy';g.alt='';g.referrerPolicy='no-referrer';g.onload=()=>i.replaceChildren(g);g.onerror=()=>i.textContent=c.name[0];g.src=c.logo;i.replaceChildren(g)}
+    s.textContent=c.cats.map(x=>CATS[x]||x).join(', ')+(c.src.some(web)?'':' · só no VLC');
+    d.append(c.name,s); b.append(i,d); b.dataset.id=c.id; b.setAttribute('aria-current',cur?.id===c.id);
+    b.onclick=()=>play(c); l.append(b); return l});
+  if(shown.length>limit){const l=document.createElement('li'),b=document.createElement('button');b.className='more';b.textContent='Mostrar mais';b.onclick=()=>{limit+=PAGE;draw()};l.append(b);li.push(l)}
+  $('list').replaceChildren(...li);
+}
+const say=t=>{$('msg').hidden=!t;$('msg').textContent=t||''};
+function stop(){clearTimeout(timer);hls?.destroy();hls=null;const v=$('v');v.onplaying=v.onerror=null;v.removeAttribute('src');v.load()}
+function play(c){
+  const id=++playId; cur=c; stop(); $('idle').hidden=true;
+  $('title').textContent=c.name; $('sub').textContent=c.cats.map(x=>CATS[x]||x).join(', ');
+  document.title=c.name+' | Zapeia TV'; $('vlc').disabled=$('fav').disabled=false; favBtn();
+  rec=[c,...rec.filter(x=>x.id!==c.id)].slice(0,30); set('rec',rec);
+  for(const b of $('list').querySelectorAll('[data-id]'))b.setAttribute('aria-current',b.dataset.id===c.id);
+  const v=$('v'),native=!!v.canPlayType('application/vnd.apple.mpegurl'),tries=[];
+  for(const s of c.src.filter(web)){
+    const file=/\.(mp4|webm|mp3|aac)(\?|$)/i.test(s.u);
+    if(!file&&window.Hls?.isSupported())tries.push([s.u,'hls']);
+    if(file||native)tries.push([s.u,'nat']); // o modo nativo não depende de CORS
+  }
+  let n=-1;
+  const step=()=>{
+    if(id!==playId)return; stop();
+    if(++n>=tries.length)return say(tries.length?'Este canal não abriu no navegador. Pode estar fora do ar ou bloqueado no seu país. Tente o botão VLC.':'O navegador não abre este tipo de link. Use o botão VLC.');
+    say(n?`Tentando outra fonte (${n+1} de ${tries.length})`:'Sintonizando');
+    let done=false; const fail=()=>{if(!done&&id===playId){done=true;step()}};
+    timer=setTimeout(fail,15000);
+    v.onplaying=()=>{if(id===playId){clearTimeout(timer);say('')}};
+    const go=()=>v.play().catch(e=>{if(e.name==='NotAllowedError'&&id===playId){clearTimeout(timer);say('Toque em reproduzir para começar.')}});
+    const [u,mode]=tries[n];
+    if(mode==='hls'){
+      let fixed=false; hls=new Hls({manifestLoadingMaxRetry:1});
+      hls.on(Hls.Events.MANIFEST_PARSED,go);
+      hls.on(Hls.Events.ERROR,(_,d)=>{if(!d.fatal)return;if(d.type===Hls.ErrorTypes.MEDIA_ERROR&&!fixed){fixed=true;hls.recoverMediaError()}else fail()});
+      hls.loadSource(u); hls.attachMedia(v);
+    }else{v.onerror=fail;v.src=u;go()}
+  };
+  step();
+}
+function favBtn(){const on=!!cur&&fav.some(x=>x.id===cur.id);$('fav').setAttribute('aria-pressed',on);$('fav').textContent=on?'Favorito':'Favoritar'}
+$('fav').onclick=()=>{fav=fav.some(x=>x.id===cur.id)?fav.filter(x=>x.id!==cur.id):[...fav,cur];set('fav',fav);favBtn();if(tab==='fav')draw()};
+const zap=d=>{if(!shown.length)return;const i=shown.findIndex(x=>x.id===cur?.id);play(shown[i<0?(d>0?0:shown.length-1):(i+d+shown.length)%shown.length])};
+$('prev').onclick=()=>zap(-1); $('next').onclick=()=>zap(1);
+$('vlc').onclick=()=>{
+  const u=cur.src[0].u,ua=navigator.userAgent;
+  if(/Android/i.test(ua)){const [,s,r]=u.match(/^(\w+):\/\/(.*)$/);location.href=`intent://${r}#Intent;scheme=${s};package=org.videolan.vlc;type=video/*;end`}
+  else if(/iPhone|iPad/i.test(ua)||(/Mac/.test(ua)&&navigator.maxTouchPoints>1))location.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(u);
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['#EXTM3U\n'+cur.src.map(s=>`#EXTINF:-1,${cur.name}\n${s.u}\n`).join('')],{type:'audio/x-mpegurl'}));a.download=cur.name.replace(/[^\p{L}\p{N} _-]/gu,'')+'.m3u';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);say('Abra o arquivo baixado com o VLC.')}
+};
+$('tabs').onclick=e=>{const t=e.target.dataset.t;if(!t)return;tab=t;limit=PAGE;for(const b of $('tabs').children)b.setAttribute('aria-pressed',b.dataset.t===t);draw()};
+$('q').oninput=$('cat').onchange=()=>{limit=PAGE;draw()}; $('country').onchange=load;
+addEventListener('keydown',e=>{if(e.target.matches('input,select,video')||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='PageDown'){e.preventDefault();zap(1)}else if(e.key==='PageUp'){e.preventDefault();zap(-1)}
+  else if(e.key==='f')document.fullscreenElement?document.exitFullscreen():$('v').requestFullscreen?.()});
+const dn=new Intl.DisplayNames(['pt-BR'],{type:'region'}),top=['BR','BO','PT'],nm=c=>dn.of(c==='UK'?'GB':c);
+$('country').append(...top.map(c=>new Option(nm(c),c.toLowerCase())),new Option('Mundo todo','all'),
+  ...CODES.filter(c=>!top.includes(c)).sort((a,b)=>nm(a).localeCompare(nm(b),'pt')).map(c=>new Option(nm(c),c.toLowerCase())));
+$('country').value=get('country','br'); if(!$('country').value)$('country').value='br';
+load();
+if('serviceWorker'in navigator&&/^http/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
