@@ -30,7 +30,7 @@ video{width:100%;height:100%;display:block;object-fit:contain}
 #now small{display:block;font-size:14px;font-weight:400;color:var(--dim);line-height:1.5}
 #now button[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#1d1219}
 #side{display:flex;flex-direction:column;height:100dvh;border-left:1px solid var(--line)}
-#ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:24px 16px 12px}
+#ctl{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;padding:24px 16px 12px}
 #ctl input{grid-column:1/-1;width:100%}#ctl select{width:100%}
 #tabs{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 #tabs button{padding:0 6px}#tabs [aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -43,6 +43,12 @@ video{width:100%;height:100%;display:block;object-fit:contain}
 #list i{width:56px;height:40px;border-radius:6px;background:var(--line);display:grid;place-items:center;font-style:normal;font-weight:700;overflow:hidden;color:var(--ink)}
 #list img{width:100%;height:100%;object-fit:contain;padding:3px}
 #list .more{display:block;text-align:center;border-color:var(--line);margin-top:8px}
+dialog{width:min(480px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:20px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px}
+dialog::backdrop{background:#000b}dialog h2{margin:0 0 12px;font-size:22px}dialog h3{margin:20px 0 4px;font-size:16px}
+dialog form{display:grid;gap:12px}dialog label{display:grid;gap:4px;font-size:14px;color:var(--dim)}dialog input{width:100%;color:var(--ink);font-size:16px}
+dialog input[type=file]{padding:8px}dialog p{margin:0;font-size:14px;color:var(--dim)}#lerr{color:var(--hot)}
+dialog .row{display:flex;gap:8px;align-items:center}dialog .row>span{flex:1;overflow-wrap:anywhere}dialog .row>button{flex:1}dialog .row>span+button{flex:none}
+dialog [type=submit]{background:var(--hot);border-color:var(--hot);color:#1d1219}
 @media(max-width:820px){
  body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
  #tv{padding:0;flex:none;overflow:visible}#screen{border-radius:0;max-height:45dvh}
@@ -73,12 +79,25 @@ video{width:100%;height:100%;display:block;object-fit:contain}
    <button data-t="all" aria-pressed="true">Canais</button><button data-t="fav" aria-pressed="false">Favoritos</button><button data-t="rec" aria-pressed="false">Recentes</button>
   </div>
   <input id="q" type="search" placeholder="Buscar canal" aria-label="Buscar canal">
-  <select id="country" aria-label="País"></select>
+  <select id="country" aria-label="País ou lista"></select>
   <select id="cat" aria-label="Categoria"></select>
+  <button id="add" aria-label="Adicionar ou remover minhas listas">+ Lista</button>
  </div>
  <p id="info" role="status">Carregando canais</p>
  <ul id="list"></ul>
 </section>
+<dialog id="dlg" aria-labelledby="dt">
+ <form id="lf">
+  <h2 id="dt">Adicionar minha lista</h2>
+  <label>Nome<input id="ln" maxlength="60" placeholder="Minha lista"></label>
+  <label>Link da lista M3U<input id="lu" inputmode="url" autocomplete="off" placeholder="https://"></label>
+  <label>Ou um arquivo deste aparelho<input id="lfile" type="file"></label>
+  <p id="lerr" role="alert" hidden></p>
+  <div class="row"><button type="button" id="lx">Fechar</button><button type="submit" id="lok">Adicionar</button></div>
+  <p>A lista fica guardada só neste aparelho.</p>
+ </form>
+ <div id="mine"></div>
+</dialog>
 <script src="hls.min.js"></script>
 <script>
 {
@@ -94,7 +113,51 @@ const set=(k,x)=>{try{localStorage.setItem('zapeia.'+k,JSON.stringify(x))}catch{
 const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 let chans=[],shown=[],cur=null,tab='all',limit=PAGE,fav=get('fav',[]),rec=get('rec',[]),loadId=0,playId=0,hls=null,timer=0,hidden=0;
 
-function parse(txt){
+// Listas da pessoa: nomes e links no localStorage, conteúdo no IndexedDB (pode ser grande).
+let lists=get('lists',[]); const mem={};
+const db=()=>new Promise((ok,no)=>{const q=indexedDB.open('zapeia',1);q.onupgradeneeded=()=>q.result.createObjectStore('txt');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+const store=async(mode,f)=>{const d=await db();try{return await new Promise((ok,no)=>{const t=d.transaction('txt',mode),q=f(t.objectStore('txt'));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})}finally{d.close()}};
+const keep=async(id,t)=>{mem[id]=t;try{await store('readwrite',s=>s.put(t,id));return true}catch{return false}};
+const saved=async id=>mem[id]??await store('readonly',s=>s.get(id)).catch(()=>undefined);
+const raw=u=>u.replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:blob|raw)\//,'https://raw.githubusercontent.com/$1/');
+function check(t,name,url){
+  if(t.includes('#EXT-X-')&&url)return `#EXTM3U\n#EXTINF:-1,${name}\n${url}`; // o link já é um canal
+  if(!/#EXTINF/.test(t))throw Error('formato'); return t;
+}
+async function fetchList(l){const r=await fetch(l.url,{signal:AbortSignal.timeout(45000)});if(!r.ok)throw Error('http '+r.status);return check(await r.text(),l.name,l.url)}
+function fillLists(){
+  $('country').querySelector('optgroup')?.remove();
+  if(lists.length){const g=document.createElement('optgroup');g.label='Minhas listas';g.append(...lists.map(l=>new Option(l.name,'my:'+l.id)));$('country').prepend(g)}
+  $('mine').replaceChildren();
+  if(lists.length){const t=document.createElement('h3');t.textContent='Minhas listas';$('mine').append(t,...lists.map(l=>{
+    const d=document.createElement('div'),n=document.createElement('span'),b=document.createElement('button');d.className='row';d.style.marginTop='8px';n.textContent=l.name;b.textContent='Remover';b.setAttribute('aria-label','Remover '+l.name);
+    b.onclick=()=>{if(!confirm(`Remover a lista "${l.name}" deste aparelho?`))return;const was=$('country').value;lists=lists.filter(x=>x!==l);set('lists',lists);delete mem[l.id];store('readwrite',s=>s.delete(l.id)).catch(()=>{});fillLists();
+      if(was==='my:'+l.id){$('country').value='br';load()}else $('country').value=was};
+    d.append(n,b);return d}))}
+}
+$('add').onclick=()=>{$('lerr').hidden=true;$('dlg').showModal()}; $('lx').onclick=()=>$('dlg').close();
+$('lf').onsubmit=async e=>{
+  e.preventDefault(); const f=$('lfile').files[0],url=raw($('lu').value.trim()),err=t=>{$('lerr').textContent=t;$('lerr').hidden=!t}; err('');
+  if(!f&&!url)return err('Cole um link ou escolha um arquivo.');
+  if(!f&&!/^https?:\/\//i.test(url))return err('O link precisa começar com http:// ou https://');
+  const l={id:Date.now().toString(36),name:$('ln').value.trim()||(f?f.name.replace(/\.\w+$/,''):new URL(url).hostname),url:f?'':url};
+  $('lok').disabled=true;$('lok').textContent='Carregando';
+  try{
+    const t=f?check(await f.text()):await fetchList(l), ok=await keep(l.id,t);
+    lists=[...lists,l];set('lists',lists);fillLists();$('country').value='my:'+l.id;$('lf').reset();$('dlg').close();
+    setTab('all');await load(); if(!ok&&f)$('info').textContent+='. Sem espaço para guardar: ela some ao fechar.';
+  }catch(x){err(x.message==='formato'?'Isto não parece uma lista M3U.':f?'Não consegui ler este arquivo.':
+    location.protocol==='https:'&&/^http:/i.test(url)?'O navegador bloqueia links http aqui. Baixe a lista e adicione como arquivo.':
+    /^http /.test(x.message)?'O site respondeu com erro ('+x.message.slice(5)+'). Confira o link.':'O site da lista não respondeu ou não permite acesso pelo navegador. Baixe a lista e adicione como arquivo.')}
+  finally{$('lok').disabled=false;$('lok').textContent='Adicionar'}
+};
+async function myText(id){
+  const l=lists.find(x=>x.id===id); if(!l)throw Error('lista');
+  if(l.url&&!(id in mem))try{const t=await fetchList(l);keep(id,t);return t}catch{} // senão, usa a última cópia
+  const t=await saved(id); if(!t)throw Error('vazia'); return t;
+}
+
+function parse(txt,own){
   const map=new Map(); let m=null,ext=false; hidden=0;
   for(const raw of txt.split(/\r?\n/)){
     const l=raw.trim(); if(!l)continue;
@@ -102,12 +165,12 @@ function parse(txt){
       const a=k=>(l.match(new RegExp(k+'="([^"]*)"'))||[])[1]||'';
       const full=l.replace(/"[^"]*"/g,'').replace(/^[^,]*,/,'');
       const name=full.replace(/\s*\[[^\]]*\]/g,'').replace(/\s*\(\d+[pi]\)/g,'').trim();
-      m={id:a('tvg-id').split('@')[0]||'n:'+norm(name),name,logo:a('tvg-logo'),cats:(a('group-title')||'Undefined').split(';'),
+      m={id:own?own+norm(name):a('tvg-id').split('@')[0]||'n:'+norm(name),name,logo:a('tvg-logo'),cats:(a('group-title')||'Undefined').split(';'),
          q:(full.match(/\((\d+)[pi]\)/)||[])[1]||0};
       ext=/http-(referrer|user-agent)=/i.test(l);
     }else if(l.startsWith('#EXTVLCOPT'))ext=true;
     else if(l[0]!=='#'&&m){
-      if(PAGOS.test(m.name)&&!LIVRE.test(l))hidden++;
+      if(!own&&PAGOS.test(m.name)&&!LIVRE.test(l))hidden++;
       else{
         const c=map.get(m.id)||{id:m.id,name:m.name,logo:m.logo,cats:m.cats,src:[]};
         c.src.push({u:l,q:+m.q,ext}); map.set(m.id,c);
@@ -124,20 +187,21 @@ const web=s=>/^https?:/i.test(s.u)&&!s.ext&&!/\.mpd(\?|$)/i.test(s.u)&&!(locatio
 async function load(){
   const id=++loadId,c=$('country').value; set('country',c); chans=[]; $('list').replaceChildren(); $('info').textContent='Carregando canais';
   try{
-    const r=await fetch(BASE+(c==='all'?'index.m3u':'countries/'+c+'.m3u'));
-    if(!r.ok)throw Error(r.status);
-    const t=await r.text(); if(id!==loadId)return;
-    chans=parse(t);
+    const my=c.startsWith('my:'); let t;
+    if(my)t=await myText(c.slice(3));
+    else{const r=await fetch(BASE+(c==='all'?'index.m3u':'countries/'+c+'.m3u'));if(!r.ok)throw Error(r.status);t=await r.text()}
+    if(id!==loadId)return;
+    chans=parse(t,my?c+':':'');
     const cs=[...new Set(chans.flatMap(x=>x.cats))].map(k=>[k,CATS[k]||k]).sort((a,b)=>a[1].localeCompare(b[1],'pt'));
     $('cat').replaceChildren(new Option('Categorias',''),...cs.map(([k,n])=>new Option(n,k)));
     limit=PAGE; draw();
-  }catch(e){ if(id===loadId)$('info').textContent='Não consegui carregar os canais deste país. Confira a internet ou escolha outro.' }
+  }catch(e){ if(id===loadId)$('info').textContent='Não consegui carregar estes canais. Confira a internet ou escolha outra opção.' }
 }
 function draw(){
   const q=norm($('q').value.trim()),k=$('cat').value;
   const base=tab==='all'?chans:tab==='fav'?fav:rec;
   shown=base.filter(c=>(!q||norm(c.name).includes(q))&&(tab!=='all'||!k||c.cats.includes(k)));
-  $('country').hidden=$('cat').hidden=tab!=='all';
+  $('country').hidden=$('cat').hidden=$('add').hidden=tab!=='all';
   $('info').textContent=shown.length?`${shown.length} ${shown.length===1?'canal':'canais'}`+(tab==='all'&&hidden?`, ${hidden} links de canais pagos ocultos`:'')
     :q?'Nenhum canal com esse nome.':tab==='fav'?'Toque em Favoritar para guardar um canal aqui.':tab==='rec'?'Os canais que você assistir aparecem aqui.':'Nenhum canal aqui.';
   const li=shown.slice(0,limit).map(c=>{
@@ -193,15 +257,16 @@ $('vlc').onclick=()=>{
   else if(/iPhone|iPad/i.test(ua)||(/Mac/.test(ua)&&navigator.maxTouchPoints>1))location.href='vlc-x-callback://x-callback-url/stream?url='+encodeURIComponent(u);
   else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['#EXTM3U\n'+cur.src.map(s=>`#EXTINF:-1,${cur.name}\n${s.u}\n`).join('')],{type:'audio/x-mpegurl'}));a.download=cur.name.replace(/[^\p{L}\p{N} _-]/gu,'')+'.m3u';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);say('Abra o arquivo baixado com o VLC.')}
 };
-$('tabs').onclick=e=>{const t=e.target.dataset.t;if(!t)return;tab=t;limit=PAGE;for(const b of $('tabs').children)b.setAttribute('aria-pressed',b.dataset.t===t);draw()};
+function setTab(t){tab=t;limit=PAGE;for(const b of $('tabs').children)b.setAttribute('aria-pressed',b.dataset.t===t);draw()}
+$('tabs').onclick=e=>{const t=e.target.dataset.t;if(t)setTab(t)};
 $('q').oninput=$('cat').onchange=()=>{limit=PAGE;draw()}; $('country').onchange=load;
-addEventListener('keydown',e=>{if(e.target.matches('input,select,video')||e.ctrlKey||e.metaKey||e.altKey)return;
+addEventListener('keydown',e=>{if($('dlg').open||e.target.matches('input,select,video')||e.ctrlKey||e.metaKey||e.altKey)return;
   if(e.key==='PageDown'){e.preventDefault();zap(1)}else if(e.key==='PageUp'){e.preventDefault();zap(-1)}
   else if(e.key==='f')document.fullscreenElement?document.exitFullscreen():$('v').requestFullscreen?.()});
 const dn=new Intl.DisplayNames(['pt-BR'],{type:'region'}),top=['BR','BO','PT'],nm=c=>dn.of(c==='UK'?'GB':c);
 $('country').append(...top.map(c=>new Option(nm(c),c.toLowerCase())),new Option('Mundo todo','all'),
   ...CODES.filter(c=>!top.includes(c)).sort((a,b)=>nm(a).localeCompare(nm(b),'pt')).map(c=>new Option(nm(c),c.toLowerCase())));
-$('country').value=get('country','br'); if(!$('country').value)$('country').value='br';
+fillLists(); $('country').value=get('country','br'); if(!$('country').value)$('country').value='br';
 load();
 if('serviceWorker'in navigator&&/^http/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
